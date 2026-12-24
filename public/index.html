@@ -52,6 +52,8 @@
   #notice .chk { margin:18px 0 14px; }
   #notice button { margin:0; }
   body.noticeopen .app { filter:blur(6px); pointer-events:none; user-select:none; }
+  label.chk { text-transform:none; letter-spacing:0; font-size:13px; color:var(--txt); }
+  .grp { margin:18px 0 4px; padding-top:12px; border-top:1px solid var(--line); font-size:11px; text-transform:uppercase; letter-spacing:.14em; color:var(--acc); font-weight:600; }
 </style>
 </head>
 <body>
@@ -119,9 +121,11 @@
       <div><button type="button" id="setE" class="sec" style="margin:0;padding:8px">End = here</button></div>
     </div>
     <div id="clipstat" class="sub"></div>
-    <label class="chk"><input id="keys" type="checkbox" checked> Key overlay (K1 / K2 / M1 / M2 with counts)</label>
+    <div class="grp">Overlay</div>
+    <label class="chk" style="margin-top:6px"><input id="keys" type="checkbox" checked> Key overlay (K1 / K2 / M1 / M2 with counts; lazer replays: K1 / K2 only)</label>
     <label class="chk" style="margin-top:6px"><input id="brand" type="checkbox" checked> Palette colours on circles (off = map / skin colours)</label>
-    <label class="chk" style="margin-top:6px"><input id="intro" type="checkbox" checked> Animated intro</label>
+    <div class="grp">Intro, music and end</div>
+    <label class="chk"><input id="intro" type="checkbox" checked> Animated intro</label>
     <label class="chk"><input id="introfade" type="checkbox" checked> Music slowly rises during the intro</label>
     <label class="chk"><input id="fadeout" type="checkbox" checked> Music fades out slowly at the end</label>
     <label class="chk" style="margin-top:6px"><input id="introsnd" type="checkbox" checked> Intro sound</label>

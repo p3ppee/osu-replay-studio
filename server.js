@@ -14,6 +14,16 @@ import { parseBeatmap, applyMods, modsToString, clockRate } from './shared/beatm
 import { parseReplayFrames, judgeReplay } from './shared/judge.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+// Read local credentials from .env without requiring another dependency.
+const envFile = path.join(__dirname, '.env');
+if (fs.existsSync(envFile)) {
+  for (const line of fs.readFileSync(envFile, 'utf8').split(/\r?\n/)) {
+    const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line);
+    if (!m || process.env[m[1]] !== undefined) continue;
+    const value = m[2].replace(/^(['"])(.*)\1$/, '$2').replace(/\s+#.*$/, '');
+    process.env[m[1]] = value;
+  }
+}
 const PORT = process.env.PORT || 3000;
 const app = express();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 250 * 1024 * 1024 } });
@@ -107,6 +117,30 @@ async function lookupUser(username, userId) {
   } catch { return userId ? { id: +userId } : null; }
 }
 
+// Replays only store legacy mod bits. Use the public score endpoint to recover
+// lazer-only mods such as Classic (CL) when the replay has a score ID.
+async function lookupScoreMods(scoreId) {
+  if (!Number.isSafeInteger(scoreId) || scoreId <= 0) return null;
+  try {
+    const tok = await osuToken();
+    if (!tok) return null;
+    const r = await fetchWithTimeout(`https://osu.ppy.sh/api/v2/scores/${scoreId}`, {
+      headers: {
+        Authorization: `Bearer ${tok}`,
+        Accept: 'application/json',
+        'x-api-version': '20250101',
+      },
+    }, 15000);
+    if (!r.ok) return null;
+    const j = await r.json();
+    const raw = j.mods ?? j.score?.mods;
+    if (!Array.isArray(raw)) return null;
+    const mods = raw.map((mod) => typeof mod === 'string' ? mod : mod?.acronym).filter(Boolean);
+    const pp = Number.isFinite(j.pp) ? j.pp : Number.isFinite(j.score?.pp) ? j.score.pp : null;
+    return { mods, pp };
+  } catch { return null; }
+}
+
 // ---- optional ffmpeg (used only to add the AAC audio track when the browser cannot encode AAC itself)
 async function findFfmpeg() {
   try { const m = await import('ffmpeg-static'); if (m.default && fs.existsSync(m.default)) return m.default; } catch { /* optional dependency */ }
@@ -182,6 +216,10 @@ app.post('/api/analyze', upload.fields([{ name: 'replay', maxCount: 1 }, { name:
     const rfile = req.files?.replay?.[0];
     if (!rfile) return res.status(400).json({ error: 'Missing .osr file' });
     const osr = await parseOsr(rfile.buffer);
+    // Some osu! replay downloads keep -1 in the .osr score-id field but include
+    // the real score ID in the download filename (e.g. ..._8142489798.osr).
+    const nameScoreId = Number(/(?:^|[_-])(\d+)(?:\.osr)?$/i.exec(path.basename(rfile.originalname || ''))?.[1]);
+    const scoreId = osr.scoreId > 0 ? osr.scoreId : Number.isSafeInteger(nameScoreId) && nameScoreId > 0 ? nameScoreId : 0;
     if (osr.mode !== 0) return res.status(400).json({ error: 'Only osu!standard replays are supported for now' });
 
     // --- get the beatmap package
@@ -227,7 +265,12 @@ app.post('/api/analyze', upload.fields([{ name: 'replay', maxCount: 1 }, { name:
     const bm = applyMods(bm0, osr.mods);
     const frames = parseReplayFrames(osr.replayText);
     const sim = judgeReplay(bm, frames);
-    const ppRes = computePP(osuText, osr.mods, sim.results, sim.events, { n300: osr.n300, n100: osr.n100, n50: osr.n50, nMiss: osr.nMiss, maxCombo: osr.maxCombo });
+    const scoreData = await lookupScoreMods(scoreId);
+    const ppLazer = !scoreData?.mods.includes('CL');
+    const ppMode = ppLazer ? 'lazer' : 'stable';
+    const ppModeSource = scoreData ? 'osu! API' : 'fallback (API score mods unavailable)';
+    const apiScorePP = scoreData?.pp;
+    const ppRes = computePP(osuText, osr.mods, sim.results, sim.events, { n300: osr.n300, n100: osr.n100, n50: osr.n50, nMiss: osr.nMiss, maxCombo: osr.maxCombo }, { lazer: ppLazer });
     let lastPP = 0;
     for (const e of sim.events) {
       if (['circle', 'slider', 'spinner'].includes(e.kind)) lastPP = ppRes.pp[e.obj] ?? lastPP;
@@ -260,17 +303,18 @@ app.post('/api/analyze', upload.fields([{ name: 'replay', maxCount: 1 }, { name:
     res.json({
       id,
       replay: {
-        player: osr.player, mods: osr.mods, modsList: modsToString(osr.mods), rate: clockRate(osr.mods),
+        version: osr.version, player: osr.player, mods: osr.mods, modsList: modsToString(osr.mods), rate: clockRate(osr.mods),
         n300: osr.n300, n100: osr.n100, n50: osr.n50, nMiss: osr.nMiss, score: osr.score,
-        maxCombo: osr.maxCombo, playedAt: osr.playedAt, scoreId: osr.scoreId,
+        maxCombo: osr.maxCombo, playedAt: osr.playedAt, scoreId,
       },
       user,
+      ppMode, ppModeSource, ppValueSource: apiScorePP != null ? 'osu! API' : 'local calculation',
       osuText,
       hasAudio: !!audioEntry, hasBg: !!bgEntry, samples: [...samples.keys()],
       stars: ppRes.stars, maxComboMap: ppRes.maxComboMap, ssPP: ppRes.ssPP,
       failTime,
       finalPP: failTime != null ? (sim.events.at(-1)?.pp ?? 0) : (ppRes.pp.at(-1) ?? 0),
-      finalPPOfficial: failTime != null ? null : ppRes.officialPP,
+      finalPPOfficial: failTime != null ? null : apiScorePP ?? ppRes.officialPP,
       frames: frames.map((f) => [Math.round(f.t), +f.x.toFixed(1), +f.y.toFixed(1), f.k]),
       events: sim.events.map((e) => ({ ...e, pp: +e.pp.toFixed(2), acc: +e.acc.toFixed(5) })),
       hitErrors: sim.hitErrors, windows: sim.windows,

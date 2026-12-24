@@ -68,6 +68,13 @@ export async function loadSkin(id) {
     ...Object.entries(names).map(async ([k, bases]) => { images[k] = await load(...bases); }),
     ...digits.map(async (_, d) => { digits[d] = await load(`${prefix}-${d}`); }),
   ]);
+  // animated judgements (hit100-0, hit100-1, ...) replace the still image, as in the game
+  const anims = {};
+  await Promise.all(['hit0', 'hit50', 'hit100', 'hit300'].map(async (k) => {
+    const frames = [];
+    for (let i = 0; i < 120 && find(`${k}-${i}`); i++) frames.push(await load(`${k}-${i}`));
+    if (frames.length && frames.every(Boolean)) anims[k] = frames;
+  }));
   const report = { files: m.files.filter((f) => /hit(0|50|100|300)|circle|slider|default-|cursor|approach/i.test(f)), images: Object.fromEntries(Object.entries(images).map(([k, e]) => [k, e ? `${e.w}x${e.h}${e.blank ? ' (hidden)' : ''}` : 'missing'])), digitsOk: digits.every(Boolean) };
-  return { id, readFile, report, name: ini.name || id.split('~').slice(1).join('~'), ini, images, digits, sounds: m.sounds };
+  return { id, readFile, report, name: ini.name || id.split('~').slice(1).join('~'), ini, images, anims, digits, sounds: m.sounds };
 }

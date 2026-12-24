@@ -42,18 +42,18 @@ export function createSkinArt(skin, R, pfS, createCanvas) {
       // slider heads use the skin's slider start circle images when it ships them
       const base = (isSlider && im.sliderstartcircle) || im.hitcircle;
       const over = isSlider && (im.sliderstartcircleoverlay || im.sliderstartcircle) ? im.sliderstartcircleoverlay : im.hitcircleoverlay;
-      if (!base) return false;
+      if (!base && !over) return false;
       const hc = base;
       ctx.save();
       ctx.globalAlpha *= alpha;
       ctx.translate(x, y); ctx.scale(scale, scale);
       const above = ini.hitCircleOverlayAboveNumber !== false;
       const ov0 = over && !over.blank;
-      if (!hc.blank) centered(ctx, tinted(hc === im.hitcircle ? 'hc' : 'shc', hc, col), 0, 0, ...sz(hc));
+      if (hc && !hc.blank) centered(ctx, tinted(hc === im.hitcircle ? 'hc' : 'shc', hc, col), 0, 0, ...sz(hc));
       if (ov0 && !above) centered(ctx, over.img, 0, 0, ...sz(over));
       if (showNum && digitsOk) {
         const str = String(comboNum);
-        const k = K;
+        const k = K * 0.8; // the game draws hit circle numbers at 80%
         const ov = ini.hitCircleOverlap;
         const ws = [...str].map((c) => skin.digits[+c].w * k);
         const total = ws.reduce((a, b) => a + b, 0) - ov * k * (str.length - 1);
@@ -93,7 +93,7 @@ export function createSkinArt(skin, R, pfS, createCanvas) {
 
     sliderBall(ctx, x, y, col, tracking = true) {
       let drew = false;
-      if (im.sliderfollowcircle && !im.sliderfollowcircle.blank) { ctx.save(); ctx.globalAlpha *= 0.9; centered(ctx, im.sliderfollowcircle.img, x, y, ...sz(im.sliderfollowcircle, 2.4)); ctx.restore(); drew = true; }
+      if (im.sliderfollowcircle && !im.sliderfollowcircle.blank) { ctx.save(); ctx.globalAlpha *= 0.9; centered(ctx, im.sliderfollowcircle.img, x, y, ...sz(im.sliderfollowcircle)); ctx.restore(); drew = true; }
       if (im.sliderb && !im.sliderb.blank) { centered(ctx, im.sliderb.img, x, y, ...sz(im.sliderb)); drew = true; }
       return drew || !!im.sliderb || !!im.sliderfollowcircle;
     },
@@ -131,8 +131,10 @@ export function createSkinArt(skin, R, pfS, createCanvas) {
       return true;
     },
 
-    popup(ctx, j, x, y, alpha) {
-      const e = im[j === 0 ? 'hit0' : j === 50 ? 'hit50' : j === 100 ? 'hit100' : 'hit300'];
+    popup(ctx, j, x, y, alpha, ms = 0) {
+      const key = j === 0 ? 'hit0' : j === 50 ? 'hit50' : j === 100 ? 'hit100' : 'hit300';
+      const fr = skin.anims?.[key];
+      const e = fr?.length ? fr[Math.min(fr.length - 1, Math.max(0, Math.floor(ms * 0.06)))] : im[key];
       if (!e) return false;
       if (e.blank) return true;
       ctx.save(); ctx.globalAlpha *= alpha; centered(ctx, e.img, x, y, ...sz(e)); ctx.restore();

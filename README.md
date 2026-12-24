@@ -12,13 +12,14 @@ npm start          # http://localhost:3000
 
 Open it in **Chrome or Edge** (export uses WebCodecs), drop your `.osr`, press *Analyze*, preview, then *Export MP4*.
 
-Optional environment variables for player rank / country / avatar:
+For player rank / country / avatar, score-mod lookup, and the score's current pp from osu! API v2, copy `.env.example` to `.env`, add your API client ID and secret, then restart the server. Without those credentials the app labels the result as an estimate and shows `pp est.` in the HUD.
 
-```bash
-OSU_CLIENT_ID=... OSU_CLIENT_SECRET=... npm start   # osu! API v2 client from your account settings
+```text
+OSU_CLIENT_ID=your_client_id
+OSU_CLIENT_SECRET=your_client_secret
 ```
 
-Without them you can still type your osu! user ID in the UI to get the avatar.
+With API credentials, the app looks up the replay's score ID to detect Classic (CL): CL uses stable pp rules, and scores without CL use lazer rules. It uses the API pp as the authoritative final value. The per-object live curve is calculated locally and scaled to match that final value. If the API score is unavailable, the status reports that the displayed pp is estimated. You can still type your osu! user ID in the UI to get the avatar without API credentials.
 
 ## How it works
 
@@ -26,7 +27,7 @@ Without them you can still type your osu! user ID in the UI to get the avatar.
 - The server looks the beatmap up by md5 on community mirrors (catboy.best, osu.direct, nerinyan) and downloads the `.osz`.
   If that fails, drop the `.osz` into the optional field in the UI.
 - `shared/judge.js` re-simulates the play from cursor + key data to get per-object 300/100/50/miss, combo, slider breaks and hit errors.
-- `lib/pp.js` (rosu-pp-js) gives star rating and the pp after every object; the live counter ends on the replay's real final pp.
+- `lib/pp.js` (rosu-pp-js) gives star rating and the per-object pp curve, using stable rules for scores with CL and lazer rules otherwise. The score API supplies the authoritative current final pp when available.
 - `public/render.js` draws every frame deterministically from the video time, so preview and export are identical.
 - `public/exporter.js` renders frames offline (not real time), mixes the song (rate-adjusted for DT/HT) and muxes H.264 + AAC into MP4.
 
@@ -129,3 +130,5 @@ Skins you add (an `.osk` file or a skin folder) are unzipped and stored **in you
 ## First-visit notice
 
 A popup (with the page blurred behind it) states that the tool is unofficial, that the author takes no responsibility for what people do with it,. A "Don't show this again" checkbox stores the choice in the visitor's browser; a "Terms" link in the sidebar reopens it. Edit the wording in `public/index.html` (`#notice`).
+
+The bottom of the video only has the hit error bar (no judgement counts), so little is lost when Shorts / Reels draw their own UI over the bottom edge.

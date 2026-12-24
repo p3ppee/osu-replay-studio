@@ -232,7 +232,7 @@ $('skindir').addEventListener('change', async () => {
   const folder = (list[0].webkitRelativePath || '').split('/')[0] || 'skin';
   try {
     const m = new Map();
-    for (const f of list) if (/\.(png|jpe?g|wav|ogg|mp3|ini)$/i.test(f.name) && f.size < 30e6) m.set(f.name, await f.arrayBuffer());
+    for (const f of list) if (/\.(png|jpe?g|wav|ogg|mp3|ini)$/i.test(f.name) && f.size < 30e6) m.set(f.webkitRelativePath.split('/').slice(1).join('/') || f.name, await f.arrayBuffer());
     await importLocal(folder, m);
   } catch (e) { skinMsg(String(e.message || e), 'err'); }
   $('skindir').value = '';
@@ -298,8 +298,11 @@ $('go').onclick = async () => {
       .filter(([, a, b]) => !j.failTime && a !== b).map(([k, a, b]) => `${k}: replay ${a} vs sim ${b}`);
     const warn = diff.length ? `\nHit simulation differs slightly from the replay (${diff.join(', ')}). Spinners and some slider edge cases are approximated; the final pp is calibrated to the real result.` : '';
     const sounds = `\nSounds: ${audioBuf ? 'song ok' : 'no song'}, ${schedule.length} hitsounds (${bank.counts.beatmap} from the map, rest from your skin or built-in)`;
-    setStatus(`${rp.player} · ${rp.modsList.join('') || 'NM'} · ${j.stars.toFixed(2)}★ · ${Math.round(j.finalPPOfficial ?? j.finalPP)}pp${sounds}${soundNotes.length ? '\n' + soundNotes.join('\n') : ''}${warn}`,
-      soundNotes.length || diff.length ? 'warn' : 'ok');
+    const ppMode = j.ppMode === 'stable' ? 'Stable PP (CL)' : 'Lazer PP';
+    const ppModeNote = j.ppModeSource === 'osu! API' ? '' : '\nosu! API unavailable: assuming no CL and showing estimated PP.';
+    const ppValueNote = j.ppValueSource === 'osu! API' ? ' · API final' : ' · estimated';
+    setStatus(`${rp.player} · ${rp.modsList.join('') || 'NM'} · ${j.stars.toFixed(2)}★ · ${Math.round(j.finalPPOfficial ?? j.finalPP)}pp · ${ppMode}${ppValueNote}${sounds}${soundNotes.length ? '\n' + soundNotes.join('\n') : ''}${warn}${ppModeNote}`,
+      soundNotes.length || diff.length || ppModeNote ? 'warn' : 'ok');
   } catch (e) {
     setStatus(String(e.message || e), 'err');
   } finally { $('go').disabled = false; }

@@ -30,6 +30,8 @@ export function starColor(sr) {
   return rgb(SR_STOPS.at(-1)[1]);
 }
 const rgb = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+const CIRCLE_OPACITY = 0.86;
+const SLIDER_OPACITY = 0.82;
 
 function rr(ctx, x, y, w, h, r) {
   r = Math.min(r, 5, w / 2, h / 2); // sharp, UI-like corners everywhere
@@ -88,9 +90,13 @@ export function createRenderer(data, assets, opts = {}) {
   const hd = !!(rep.mods & MODS.HD);
   const frames = data.frames.map(([t, x, y, k]) => ({ t, x, y, k }));
   // key overlay: which of K1 K2 M1 M2 are down at each frame, and how many presses so far
-  const KEYS = [['K1', (k) => k & 4], ['K2', (k) => k & 8], ['M1', (k) => (k & 1) && !(k & 4)], ['M2', (k) => (k & 2) && !(k & 8)]];
+  // osu!lazer (version >= 30000000) stores every press as M1/M2, even keyboard ones, so those count as K1/K2
+  const lazer = rep.version >= 30000000;
+  const KEYS = lazer
+    ? [['K1', (k) => k & 1], ['K2', (k) => k & 2]]
+    : [['K1', (k) => k & 4], ['K2', (k) => k & 8], ['M1', (k) => (k & 1) && !(k & 4)], ['M2', (k) => (k & 2) && !(k & 8)]];
   const keyCounts = KEYS.map(() => new Int32Array(frames.length));
-  { const c = [0, 0, 0, 0], prev = [false, false, false, false];
+  { const c = KEYS.map(() => 0), prev = KEYS.map(() => false);
     frames.forEach((f, i) => { KEYS.forEach(([, fn], j) => { const d = !!fn(f.k | 0); if (d && !prev[j]) c[j]++; prev[j] = d; keyCounts[j][i] = c[j]; }); }); }
   const keysUsed = KEYS.map((_, j) => j < 2 || (keyCounts[j][frames.length - 1] || 0) > 0);
   const { w50 } = data.windows;
@@ -98,9 +104,9 @@ export function createRenderer(data, assets, opts = {}) {
 
   // pp calibration so the live counter ends on the replay's real final pp
   let ppScale = 1;
-  if (opts.calibratePP !== false && data.finalPPOfficial && data.finalPP) {
+  if (opts.calibratePP !== false && Number.isFinite(data.finalPPOfficial) && data.finalPPOfficial >= 0 && data.finalPP > 0) {
     const r = data.finalPPOfficial / data.finalPP;
-    if (r > 0.5 && r < 2) ppScale = r;
+    if (Number.isFinite(r) && r >= 0) ppScale = r;
   }
   const events = data.events.map((e) => ({ ...e, pp: e.pp * ppScale }));
   const evT = events.map((e) => e.t);
@@ -147,8 +153,8 @@ export function createRenderer(data, assets, opts = {}) {
   // --- layout
   // Playfield size adapts to the circle size so circles at the edges are never cut off.
   const sq0 = format === 'square';
-  const cxPf = 540, cyPf = sq0 ? 540 : 1070;
-  const availW = 1010, availH = sq0 ? 560 : 860;
+  const cxPf = 540, cyPf = sq0 ? 540 : 1080;
+  const availW = 1010, availH = sq0 ? 560 : 800;
   const pfS = Math.min(sq0 ? 1.5 : 1.875, (availW - 28) / (512 + 2 * R), (availH - 28) / (384 + 2 * R));
   const pfPad = R * pfS + 14;
   const L = { pf: { x: cxPf - 256 * pfS, y: cyPf - 192 * pfS, s: pfS }, introK: sq0 ? 0.8 : 1 };
@@ -341,6 +347,7 @@ export function createRenderer(data, assets, opts = {}) {
   const comboCol = (o) => palette[o.comboIdx % palette.length];
 
   function drawCircleBody(ctx, x, y, col, alpha, scale, o, showNum = true) {
+    alpha *= CIRCLE_OPACITY;
     if (skinArt && skinArt.circle(ctx, x, y, col, alpha, scale, o.comboNum, showNum, o.kind === 'slider')) return;
     ctx.save();
     ctx.globalAlpha *= alpha;
@@ -391,7 +398,7 @@ export function createRenderer(data, assets, opts = {}) {
       if (fadeOut >= 1) return;
       const a = alpha * (1 - fadeOut);
       const pts = sl.geom.pts;
-      ctx.save(); ctx.globalAlpha *= a;
+      ctx.save(); ctx.globalAlpha *= a * SLIDER_OPACITY;
       ctx.lineJoin = 'round'; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
       for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
@@ -402,7 +409,7 @@ export function createRenderer(data, assets, opts = {}) {
       const e = clamp(m - o.t, 0, sl.dur);
       const spanIdx = Math.min(sl.slides - 1, Math.floor(e / sl.spanDur));
       const local = (e - spanIdx * sl.spanDur) / sl.spanDur;
-      ctx.save(); ctx.globalAlpha *= a * 0.9; ctx.fillStyle = 'rgba(233,230,221,0.9)';
+      ctx.save(); ctx.globalAlpha *= a * SLIDER_OPACITY * 0.9; ctx.fillStyle = 'rgba(233,230,221,0.9)';
       if (m < o.endT) for (const t of sl.ticks) {
         const passed = m >= o.t && (spanIdx % 2 === 0 ? t <= local : t >= 1 - local);
         if (passed) continue;
@@ -415,12 +422,12 @@ export function createRenderer(data, assets, opts = {}) {
       if (sl.slides > 1 && m < o.endT) {
         const endPt = sliderPos(sl, 1), prevPt = sliderPos(sl, 0.96);
         const ang = Math.atan2(prevPt[1] - endPt[1], prevPt[0] - endPt[0]);
-        if (skinArt && skinArt.reverseArrow(ctx, endPt[0], endPt[1], ang, a)) { /* drawn from the skin */ } else {
-        ctx.save(); ctx.globalAlpha *= a; ctx.translate(endPt[0], endPt[1]); ctx.rotate(ang);
+        if (skinArt && skinArt.reverseArrow(ctx, endPt[0], endPt[1], ang, a * SLIDER_OPACITY)) { /* drawn from the skin */ } else {
+        ctx.save(); ctx.globalAlpha *= a * SLIDER_OPACITY; ctx.translate(endPt[0], endPt[1]); ctx.rotate(ang);
         ctx.fillStyle = 'rgba(233,230,221,0.95)'; ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-9, -11); ctx.lineTo(-9, 11); ctx.closePath(); ctx.fill();
         ctx.restore(); }
       }
-      if (skinArt && m < o.endT) { const ep = sliderPos(sl, sl.slides % 2 ? 1 : 0); skinArt.sliderEnd(ctx, ep[0], ep[1], col, a); }
+      if (skinArt && m < o.endT) { const ep = sliderPos(sl, sl.slides % 2 ? 1 : 0); skinArt.sliderEnd(ctx, ep[0], ep[1], col, a * SLIDER_OPACITY); }
       // head
       const headDone = f.headT ?? f.headMissT;
       if (m < o.t || (headDone === undefined && m < o.t + 120) || (headDone !== undefined && m <= headDone + 0)) {
@@ -485,7 +492,7 @@ export function createRenderer(data, assets, opts = {}) {
       const o = objs[e.obj];
       const age = (m - e.t) / 600;
       const pos = o.kind === 'slider' ? sliderPos(o.slider, o.slider.slides % 2 ? 1 : 0) : [o.x, o.y];
-      if (skinArt && skinArt.popup(ctx, e.j, pos[0], pos[1] - 10 - 14 * E.out(age), 1 - E.in(age))) continue;
+      if (skinArt && skinArt.popup(ctx, e.j, pos[0], pos[1] - 10 - 14 * E.out(age), 1 - E.in(age), m - e.t)) continue;
       const label = e.j === 0 ? '✕' : String(e.j);
       const colr = e.j === 0 ? '#F57251' : e.j === 100 ? '#E9E6DD' : '#C4AD9D';
       ctx.save(); ctx.globalAlpha = 1 - E.in(age);
@@ -573,9 +580,10 @@ export function createRenderer(data, assets, opts = {}) {
     }
     // pp counter
     const ppStr = fmt(Math.round(pp));
+    const ppLabel = data.ppValueSource === 'osu! API' ? 'pp' : 'pp est.';
     if (!sq) {
       txt(ctx, ppStr, W / 2 - 30, 520, { size: 200, weight: 700, align: 'center', color: '#E9E6DD' });
-      txt(ctx, 'pp', W / 2 + ctx.measureText(ppStr).width / 2 - 10, 520, { size: 56, weight: 600, align: 'left', color: accent });
+      txt(ctx, ppLabel, W / 2 + ctx.measureText(ppStr).width / 2 - 10, 520, { size: ppLabel === 'pp' ? 56 : 38, weight: 600, align: 'left', color: accent });
       // stat row
       const row = (x, label, val, col = '#E9E6DD') => {
         txt(ctx, label, x, 590, { size: 22, weight: 600, align: 'center', color: 'rgba(233,230,221,0.55)', ls: 4 });
@@ -587,22 +595,13 @@ export function createRenderer(data, assets, opts = {}) {
       row(880, 'MISSES', String(nMiss), nMiss > 0 ? '#F57251' : mc);
     } else {
       txt(ctx, ppStr, W - 150, 140, { size: 110, weight: 700, align: 'right' });
-      txt(ctx, 'pp', W - 140, 140, { size: 40, weight: 600, align: 'left', color: accent });
+      txt(ctx, ppLabel, W - 140, 140, { size: ppLabel === 'pp' ? 40 : 28, weight: 600, align: 'left', color: accent });
     }
 
-    // bottom area: hit error bar, then the judgement counts like a results strip
-    const by = sq ? 850 : panel.y + panel.h + 70;
+    // bottom area: just the hit error bar (judgement counts are not shown; misses are in the top stats)
+    const by = sq ? 895 : panel.y + panel.h + 64;
     errorBar(ctx, m, W / 2, by, sq ? 700 : 800, 1);
     txt(ctx, 'HIT ERROR', W / 2, by + (sq ? 58 : 66), { size: sq ? 18 : 20, weight: 600, align: 'center', color: 'rgba(233,230,221,0.45)', ls: 4 });
-    const cnts = [['300', e ? e.n300 : 0, '#3a9be0'], ['100', e ? e.n100 : 0, '#E9E6DD'], ['50', e ? e.n50 : 0, '#C4AD9D'], ['MISS', nMiss, '#F57251']];
-    const sy = sq ? 930 : by + 120, cw = (W - 120) / 4, vs = sq ? 56 : 78;
-    ctx.fillStyle = 'rgba(233,230,221,0.25)'; ctx.fillRect(60, sy, W - 120, 2);
-    cnts.forEach(([k, n, c], i) => {
-      const x0 = 60 + i * cw;
-      ctx.fillStyle = c; ctx.fillRect(x0, sy, cw - 6, 6);
-      txt(ctx, k, x0 + 6, sy + (sq ? 40 : 52), { size: sq ? 20 : 26, weight: 700, color: c, ls: 3 });
-      txt(ctx, String(n), x0 + 6, sy + (sq ? 40 : 52) + vs + 4, { size: vs, weight: 700 });
-    });
     // combo: inside the playfield, bottom-left, like the game
     ctx.save();
     const cs = sq ? 92 : 132;
@@ -671,7 +670,7 @@ export function createRenderer(data, assets, opts = {}) {
     ctx.restore();
     const pe = E.out(seg(v, t0 + 0.5, 1.2));
     ctx.globalAlpha = a;
-    txt(ctx, `${fmt(Math.round(outroPP * pe))}pp`, 0, -150, { size: 150, weight: 700, align: 'center' });
+    txt(ctx, `${data.ppValueSource === 'osu! API' ? '' : '~'}${fmt(Math.round(outroPP * pe))}pp`, 0, -150, { size: 150, weight: 700, align: 'center' });
     txt(ctx, `${rep.player}  ·  ${bm.meta.title} [${bm.meta.version}]`, 0, -80, { size: 32, weight: 500, align: 'center', color: 'rgba(233,230,221,0.7)', maxW: 860 });
     const urFinal = (cutT != null ? urCum[lastHe(cutT)] : urCum.at(-1)) || 0;
     const stats = [

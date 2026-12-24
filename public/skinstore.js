@@ -22,9 +22,24 @@ const tx = async (mode, fn) => {
 /** files: Map(name -> ArrayBuffer | Uint8Array). Keeps only skin file types. */
 export async function saveSkin(name, files) {
   const clean = {}; let total = 0, n = 0;
-  for (const [k, v] of files) {
+  // Skins often carry alternative elements in subfolders: the top-level file must win.
+  // The exception is the folder skin.ini names for the hit circle numbers.
+  const entries = [...files].map(([k, v]) => [String(k).replace(/\\/g, '/'), v]);
+  const depth = (k) => k.split('/').length;
+  const ini = entries.filter(([k]) => /(^|\/)skin\.ini$/i.test(k)).sort((a, b) => depth(a[0]) - depth(b[0]))[0];
+  let fontDir = '';
+  if (ini) {
+    const m = /^\s*HitCirclePrefix\s*:\s*(.+?)\s*$/im.exec(new TextDecoder().decode(ini[1]));
+    const p = m ? m[1].replace(/\\/g, '/').toLowerCase() : '';
+    if (p.includes('/')) fontDir = `${depth(ini[0]) > 1 ? ini[0].slice(0, ini[0].lastIndexOf('/') + 1).toLowerCase() : ''}${p}-`;
+  }
+  const rank = (k) => (fontDir && k.toLowerCase().startsWith(fontDir) ? 0 : depth(k));
+  entries.sort((a, b) => rank(a[0]) - rank(b[0]));
+  const seen = new Set();
+  for (const [k, v] of entries) {
     const f = flat(k);
-    if (!ALLOWED.test(f)) continue;
+    if (!ALLOWED.test(f) || seen.has(f.toLowerCase())) continue;
+    seen.add(f.toLowerCase());
     const buf = v instanceof Uint8Array ? v.slice().buffer : v;
     if (buf.byteLength > MAX_FILE) continue;
     total += buf.byteLength; if (total > MAX_TOTAL || ++n > MAX_FILES) throw new Error('This skin is too large');
