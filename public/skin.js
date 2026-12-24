@@ -1,4 +1,5 @@
 import { parseSkinIni } from '/shared/skin.js';
+import { getSkin, mimeFor } from '/skinstore.js';
 
 const enc = encodeURIComponent;
 
@@ -8,12 +9,30 @@ function loadImage(url) {
 
 /** Load a skin from the server: images used by the renderer + parsed skin.ini + the list of its sound files. */
 export async function loadSkin(id) {
-  const r = await fetch(`/api/skin/${enc(id)}/manifest`);
-  if (!r.ok) throw new Error('Could not load that skin');
-  const m = await r.json();
+  let m, url, readFile;
+  if (id.startsWith('local~')) {
+    // a skin kept in this browser
+    const rec = await getSkin(id.slice(6));
+    if (!rec) throw new Error('Could not load that skin');
+    const names = Object.keys(rec.files);
+    const iniName = names.find((f) => /^skin\.ini$/i.test(f));
+    m = {
+      files: names.filter((f) => !/\.ini$/i.test(f)),
+      sounds: names.filter((f) => /\.(wav|ogg|mp3)$/i.test(f)),
+      ini: iniName ? new TextDecoder().decode(rec.files[iniName]).replace(/^\uFEFF/, '') : '',
+    };
+    const urls = new Map();
+    url = (f) => { if (!urls.has(f)) urls.set(f, URL.createObjectURL(new Blob([rec.files[f]], { type: mimeFor(f) }))); return urls.get(f); };
+    readFile = async (f) => rec.files[f].slice(0);
+  } else {
+    const r = await fetch(`/api/skin/${enc(id)}/manifest`);
+    if (!r.ok) throw new Error('Could not load that skin');
+    m = await r.json();
+    url = (f) => `/api/skin/${enc(id)}/file/${enc(f)}`;
+    readFile = async (f) => (await fetch(url(f))).arrayBuffer();
+  }
   const ini = parseSkinIni(m.ini);
   const have = new Map(m.files.map((f) => [f.toLowerCase(), f]));
-  const url = (f) => `/api/skin/${enc(id)}/file/${enc(f)}`;
 
   const find = (base) => {
     for (const [suffix, s] of [['@2x', 2], ['', 1]]) {
@@ -50,5 +69,5 @@ export async function loadSkin(id) {
     ...digits.map(async (_, d) => { digits[d] = await load(`${prefix}-${d}`); }),
   ]);
   const report = { files: m.files.filter((f) => /hit(0|50|100|300)|circle|slider|default-|cursor|approach/i.test(f)), images: Object.fromEntries(Object.entries(images).map(([k, e]) => [k, e ? `${e.w}x${e.h}${e.blank ? ' (hidden)' : ''}` : 'missing'])), digitsOk: digits.every(Boolean) };
-  return { id, report, name: ini.name || id.split('~').slice(1).join('~'), ini, images, digits, sounds: m.sounds };
+  return { id, readFile, report, name: ini.name || id.split('~').slice(1).join('~'), ini, images, digits, sounds: m.sounds };
 }

@@ -42,6 +42,16 @@
   .skinbox { margin-top:14px; padding-top:2px; }
   summary { cursor:pointer; font-size:13px; color:var(--acc); font-weight:600; }
   a.dl { display:inline-block; margin-top:10px; color:var(--acc); font-weight:600; font-size:14px; }
+  /* first-visit notice */
+  #notice { position:fixed; inset:0; z-index:1000; display:flex; align-items:center; justify-content:center; padding:16px; background:rgba(0,0,0,.55); -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px); }
+  #notice.hide { display:none; }
+  #notice .box { width:min(560px,100%); max-height:calc(100vh - 32px); overflow:auto; background:var(--panel); border:1px solid var(--line); border-top:3px solid var(--acc); border-radius:3px; padding:26px; }
+  #notice h2 { margin:0 0 14px; font-size:16px; text-transform:uppercase; letter-spacing:.14em; }
+  #notice p { margin:0 0 12px; font-size:14px; line-height:1.55; color:var(--txt); }
+  #notice p b { color:var(--acc); font-weight:600; }
+  #notice .chk { margin:18px 0 14px; }
+  #notice button { margin:0; }
+  body.noticeopen .app { filter:blur(6px); pointer-events:none; user-select:none; }
 </style>
 </head>
 <body>
@@ -76,6 +86,7 @@
     <div class="skinbox">
       <label style="margin-top:0">Skin</label>
       <select id="skinsel"><option value="">Default (built-in look and sounds)</option></select>
+      <button type="button" id="skinrm" class="sec hide" style="margin:6px 0 0;padding:6px 10px;font-size:12px">Remove this skin from my browser</button>
       <details style="margin-top:4px"><summary class="sub" style="cursor:pointer">Skin report (for troubleshooting)</summary><pre id="skinrep" style="white-space:pre-wrap;font-size:11px;color:var(--mut);user-select:all"></pre></details>
     <div id="skinstat" class="sub" style="margin:6px 0 0"></div>
       <details style="margin-top:8px">
@@ -119,6 +130,7 @@
 
     <button id="go">Analyze replay</button>
     <div id="status" class="status"></div>
+    <div class="sub" style="margin:18px 0 0"><a href="#" onclick="showNotice();return false" style="color:var(--mut)">Terms</a></div>
   </aside>
 
   <main class="stage">
@@ -137,11 +149,34 @@
     </div>
   </main>
 </div>
+<div id="notice" class="hide" role="dialog" aria-modal="true" aria-labelledby="noticeTitle">
+  <div class="box">
+    <h2 id="noticeTitle">Before you start</h2>
+    <p>This is an unofficial fan-made tool, not affiliated with or endorsed by osu! or ppy.</p>
+    <p><b>No responsibility.</b> The tool is provided as is, with no warranty. I take no responsibility for what you do with it or with anything you make, including replays, beatmaps, songs, skins or videos you use, and where you publish them. You are responsible for having the right to use that content and for following the rules of the platforms you post on.</p>
+    <label class="chk"><input id="noticeNever" type="checkbox"> Don't show this again</label>
+    <button id="noticeOk" type="button">I understand</button>
+  </div>
+</div>
 <script>
   for (const [id, out, suf] of [['mvol','mvv','%'],['hvol','hvv','%'],['bgblur','bbv','px'],['bgdim','bdv','%']]) {
     const i = document.getElementById(id), o = document.getElementById(out);
     const f = () => { o.textContent = i.value + suf; }; i.addEventListener('input', f); f();
   }
+</script>
+<script>
+(function () {
+  var KEY = 'osu-notice-v1', box = document.getElementById('notice');
+  var seen = false;
+  try { seen = localStorage.getItem(KEY) === '1'; } catch (e) { /* storage blocked: just show it */ }
+  function close() {
+    try { if (document.getElementById('noticeNever').checked) localStorage.setItem(KEY, '1'); } catch (e) { /* ignore */ }
+    box.classList.add('hide'); document.body.classList.remove('noticeopen');
+  }
+  document.getElementById('noticeOk').addEventListener('click', close);
+  window.showNotice = function () { box.classList.remove('hide'); document.body.classList.add('noticeopen'); document.getElementById('noticeOk').focus(); };
+  if (!seen) window.showNotice();
+})();
 </script>
 <script type="module" src="/app.js"></script>
 </body>

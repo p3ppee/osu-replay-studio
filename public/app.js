@@ -1,6 +1,7 @@
 import { createRenderer } from '/render.js';
 import { exportMp4 } from '/exporter.js';
 import { buildSchedule, introCues } from '/shared/hitsounds.js';
+import * as skinstore from '/skinstore.js';
 import { loadSkin } from '/skin.js';
 import { SampleBank, createPreview, renderMix, encodeWav, musicPlan, musicEnvelope, applyEnvelope } from '/audio.js';
 
@@ -173,9 +174,12 @@ const savedSkinChoice = () => { try { return localStorage.getItem('osu-skin') ||
 async function refreshSkins(select) {
   let info = { skins: [], gameDir: null, canDownload: true };
   try { info = await (await fetch('/api/skins')).json(); } catch { /* server unreachable */ }
+  let mine = [];
+  try { mine = await skinstore.listSkins(); } catch { /* storage unavailable */ }
+  info.skins = [...info.skins, ...mine.map((n) => ({ id: `local~${n}`, name: n, source: 'mine' }))];
   const sel = $('skinsel');
   sel.innerHTML = '<option value="">Default (built-in look and sounds)</option>';
-  for (const [label, src] of [['Your osu! skins', 'osu! folder'], ['Imported skins', 'imported']]) {
+  for (const [label, src] of [['Your osu! skins', 'osu! folder'], ['Imported skins', 'imported'], ['My skins (saved in this browser)', 'mine']]) {
     const list = info.skins.filter((s) => s.source === src);
     if (!list.length) continue;
     const g = document.createElement('optgroup'); g.label = label;
@@ -183,8 +187,9 @@ async function refreshSkins(select) {
     sel.appendChild(g);
   }
   $('skinurlbox').classList.toggle('hide', !info.canDownload);
-  if (!info.skins.length) skinMsg(info.gameDir ? 'No skins found in your osu! Skins folder yet. Add one below.' : 'osu! Skins folder not found. Add a skin below, or start the server with OSU_SKINS_DIR set to your Skins folder.');
+  if (!info.skins.length) skinMsg(info.gameDir ? 'No skins found in your osu! Skins folder yet. Add one below.' : 'No skins yet. Add an .osk file or a skin folder below. It stays in your browser.');
   else if (!select) skinMsg(`${info.skins.length} skin${info.skins.length === 1 ? '' : 's'} available${info.gameDir ? ` (osu! folder: ${info.gameDir})` : ''}`);
+  $('skinrm').classList.toggle('hide', !sel.value.startsWith('local~'));
   if (select && info.skins.some((s) => s.id === select)) { sel.value = select; await applySkin(select); }
 }
 
@@ -199,7 +204,7 @@ async function applySkin(id) {
     const sk = await loadSkin(id);
     ensureAudio();
     bank.skin.clear(); bank.failed = [];
-    const files = await Promise.all(sk.sounds.map(async (n) => ({ name: n, data: await (await fetch(`/api/skin/${encodeURIComponent(id)}/file/${encodeURIComponent(n)}`)).arrayBuffer() })));
+    const files = await Promise.all(sk.sounds.map(async (n) => ({ name: n, data: await sk.readFile(n) })));
     await bank.add('skin', files);
     currentSkin = sk;
     if (assets) assets.skin = sk;
@@ -211,28 +216,31 @@ async function applySkin(id) {
   } catch (e) { skinMsg(String(e.message || e), 'err'); }
 }
 
-async function postSkin(fd) {
+async function importLocal(name, filesMap) {
   skinMsg('Importing skin…');
-  const r = await fetch('/api/skin/upload', { method: 'POST', body: fd });
-  const j = await r.json();
-  if (!r.ok) throw new Error(j.error || 'Import failed');
-  await refreshSkins(j.id);
+  const saved = await skinstore.saveSkin(name, filesMap);
+  await refreshSkins(`local~${saved}`);
 }
-$('skinsel').addEventListener('change', () => applySkin($('skinsel').value));
+$('skinsel').addEventListener('change', () => { $('skinrm').classList.toggle('hide', !$('skinsel').value.startsWith('local~')); applySkin($('skinsel').value); });
 $('skinfile').addEventListener('change', async () => {
   const f = $('skinfile').files[0]; if (!f) return;
-  try { const fd = new FormData(); fd.append('osk', f); fd.append('name', f.name); await postSkin(fd); } catch (e) { skinMsg(String(e.message || e), 'err'); }
+  try { await importLocal(f.name, skinstore.unzipOsk(await f.arrayBuffer())); } catch (e) { skinMsg(String(e.message || e), 'err'); }
   $('skinfile').value = '';
 });
 $('skindir').addEventListener('change', async () => {
   const list = [...$('skindir').files]; if (!list.length) return;
   const folder = (list[0].webkitRelativePath || '').split('/')[0] || 'skin';
   try {
-    const fd = new FormData(); fd.append('name', folder);
-    for (const f of list) if (/\.(png|jpe?g|wav|ogg|mp3|ini)$/i.test(f.name) && f.size < 30e6) fd.append('files', f, f.name);
-    await postSkin(fd);
+    const m = new Map();
+    for (const f of list) if (/\.(png|jpe?g|wav|ogg|mp3|ini)$/i.test(f.name) && f.size < 30e6) m.set(f.name, await f.arrayBuffer());
+    await importLocal(folder, m);
   } catch (e) { skinMsg(String(e.message || e), 'err'); }
   $('skindir').value = '';
+});
+$('skinrm').addEventListener('click', async () => {
+  const id = $('skinsel').value; if (!id.startsWith('local~')) return;
+  await skinstore.deleteSkin(id.slice(6));
+  $('skinsel').value = ''; await refreshSkins(); await applySkin('');
 });
 $('skinget').addEventListener('click', async () => {
   const url = $('skinurl').value.trim(); if (!url) return;

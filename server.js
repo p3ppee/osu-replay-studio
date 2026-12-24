@@ -161,7 +161,7 @@ app.get('/api/skin/:id/file/:name', (req, res) => {
   if (!file) return res.sendStatus(404);
   res.set('Cache-Control', 'private, max-age=600').sendFile(file);
 });
-app.post('/api/skin/upload', skinUpload.fields([{ name: 'osk', maxCount: 1 }, { name: 'files', maxCount: 3000 }]), (req, res) => {
+app.post('/api/skin/upload', (req, res, next) => (PUBLIC_MODE ? res.status(403).json({ error: 'Skins are kept in your browser on this server' }) : next()), skinUpload.fields([{ name: 'osk', maxCount: 1 }, { name: 'files', maxCount: 3000 }]), (req, res) => {
   try {
     const osk = req.files?.osk?.[0], files = req.files?.files;
     let id;

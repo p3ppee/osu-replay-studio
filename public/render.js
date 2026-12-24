@@ -611,23 +611,39 @@ export function createRenderer(data, assets, opts = {}) {
     ctx.shadowColor = 'rgba(0,0,0,0.8)'; ctx.shadowBlur = 14;
     txt(ctx, `${fmt(combo)}x`, 0, 0, { size: cs, weight: 700, color: missFlash > 0 ? '#F57251' : '#E9E6DD' });
     ctx.restore();
-    // key overlay (bottom-right of the playfield)
+    // key overlay (bottom-right of the playfield): one line per key that drops when pressed and springs back
     if (opts.keysOverlay) {
       let lo = 0, hi = frames.length - 1, fi = -1;
       while (lo <= hi) { const mid = (lo + hi) >> 1; if (frames[mid].t <= m) { fi = mid; lo = mid + 1; } else hi = mid - 1; }
       const shown = KEYS.map((_, j) => j).filter((j) => keysUsed[j]);
-      const bw = sq ? 62 : 92, bh = sq ? 62 : 92, gap = sq ? 8 : 10;
-      let ky = panel.y + panel.h - 24 - bh;
-      const kx = panel.x + panel.w - 24 - bw;
+      const bw = sq ? 72 : 104, gap = sq ? 14 : 20, travel = sq ? 12 : 18, th = sq ? 6 : 8;
+      const totalW = shown.length * bw + (shown.length - 1) * gap;
+      const kx0 = panel.x + panel.w - 28 - totalW;
+      const restY = panel.y + panel.h - 30 - travel - th;   // top of the line at rest
       ctx.save();
-      shown.reverse().forEach((j, n) => {
-        const y = ky - n * (bh + gap);
-        const down = fi >= 0 && !!KEYS[j][1](frames[fi].k | 0);
+      shown.forEach((j, n) => {
+        const fn = KEYS[j][1];
+        const x = kx0 + n * (bw + gap);
+        const down = fi >= 0 && !!fn(frames[fi].k | 0);
+        // when did the key last change state? (looks back a short way only)
+        let tt = null;
+        for (let i = fi; i >= 0 && frames[i].t > m - 400; i--) {
+          if (!!fn(frames[i].k | 0) !== down) { tt = frames[i + 1].t; break; }
+        }
+        const since = tt == null ? Infinity : m - tt;
+        let depth = down ? 1 : 0;
+        if (down && since < 50) depth = E.out(since / 50);                 // quick drop
+        else if (!down && tt != null && since < 140) depth = 1 - E.out(since / 140); // softer return
         const cnt = fi >= 0 ? keyCounts[j][fi] : 0;
-        ctx.fillStyle = down ? accent : 'rgba(0,0,0,0.55)'; ctx.fillRect(kx, y, bw, bh);
-        ctx.strokeStyle = down ? accent : 'rgba(233,230,221,0.45)'; ctx.lineWidth = 2; ctx.strokeRect(kx, y, bw, bh);
-        txt(ctx, KEYS[j][0], kx + bw / 2, y + bh * 0.42, { size: sq ? 20 : 28, weight: 700, align: 'center', color: down ? '#000' : '#E9E6DD', ls: 2 });
-        txt(ctx, String(cnt), kx + bw / 2, y + bh * 0.82, { size: sq ? 20 : 28, weight: 600, align: 'center', color: down ? '#000' : 'rgba(233,230,221,0.7)' });
+        // label + count above the line
+        txt(ctx, KEYS[j][0], x + bw / 2, restY - (sq ? 30 : 44), { size: sq ? 18 : 24, weight: 700, align: 'center', color: down ? accent : 'rgba(233,230,221,0.6)', ls: 3 });
+        txt(ctx, String(cnt), x + bw / 2, restY - (sq ? 8 : 12), { size: sq ? 22 : 30, weight: 700, align: 'center', color: '#E9E6DD' });
+        // faint rail showing the travel, then the line itself
+        ctx.fillStyle = 'rgba(233,230,221,0.16)'; ctx.fillRect(x, restY + travel + th, bw, 2);
+        ctx.fillStyle = down ? accent : '#E9E6DD';
+        ctx.globalAlpha = down ? 1 : 0.85;
+        ctx.fillRect(x, restY + depth * travel, bw, th);
+        ctx.globalAlpha = 1;
       });
       ctx.restore();
     }

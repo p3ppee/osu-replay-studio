@@ -120,4 +120,12 @@ Slider heads use `sliderstartcircle` / `sliderstartcircleoverlay` and slider end
 
 ## Key overlay
 
-"Key overlay" (on by default, untick to hide) shows K1 / K2 in the bottom-right of the playfield with press counts, lighting up while the key is held. M1 / M2 appear too if the replay uses the mouse buttons.
+"Key overlay" (on by default, untick to hide) shows one line per key (K1 / K2) in the bottom-right of the playfield with press counts. The line drops and turns to the accent colour while the key is held, then springs back. M1 / M2 appear too if the replay uses the mouse buttons.
+
+## Where skins live
+
+Skins you add (an `.osk` file or a skin folder) are unzipped and stored **in your own browser** (IndexedDB), under "My skins". They are never uploaded to the server, so on a public site nobody can see anyone else's skins and the server stores nothing. Use "Remove this skin from my browser" to delete one. Running locally, your osu! Skins folder is still read directly by the server. With `PUBLIC_MODE=1` the server lists and serves no skins and refuses skin uploads. Third-party: `fflate` (MIT) is vendored in `public/vendor/` for unzipping.
+
+## First-visit notice
+
+A popup (with the page blurred behind it) states that the tool is unofficial, that the author takes no responsibility for what people do with it,. A "Don't show this again" checkbox stores the choice in the visitor's browser; a "Terms" link in the sidebar reopens it. Edit the wording in `public/index.html` (`#notice`).
